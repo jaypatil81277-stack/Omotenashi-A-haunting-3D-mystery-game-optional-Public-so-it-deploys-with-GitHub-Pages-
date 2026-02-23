@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <title>Omotenashi — 記憶の裂け目</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;500;700;900&family=Noto+Serif+JP:wght@300;500;700&display=swap" rel="stylesheet">
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://esm.sh/three@0.160.0",
+          "three/": "https://esm.sh/three@0.160.0/",
+          "tone": "https://esm.sh/tone@14.7.77",
+          "postprocessing": "https://esm.sh/postprocessing@6.33.3?external=three"
+        }
+      }
+    </script>
+    <style>
+      *{margin:0;padding:0;box-sizing:border-box}
+      html,body{background:#06040a;font-family:'Noto Serif JP',serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
+      canvas{display:block}
+
+      /* ─── FRACTURED OVERLAYS ─── */
+      #memory-grain{position:fixed;top:0;left:0;width:100%;height:100%;background:url('https://grainy-gradients.vercel.app/noise.svg');opacity:0.07;pointer-events:none;z-index:200;mix-blend-mode:overlay}
+      #scanlines{position:fixed;top:0;left:0;width:100%;height:100%;background:linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));z-index:190;background-size:100% 2px, 3px 100%;pointer-events:none}
+      
+      #ui-overlay{position:fixed;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:10;filter:drop-shadow(0 0 5px rgba(255,170,85,0.2))}
+
+      /* Distressed Crosshair */
+      #crosshair{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:30px;height:30px;opacity:0.4}
+      #crosshair::before,#crosshair::after{content:'';position:absolute;background:#ffaa55}
+      #crosshair::before{top:50%;left:0;width:100%;height:1px;transform:translateY(-50%)}
+      #crosshair::after{top:0;left:50%;width:1px;height:100%;transform:translateX(-50%)}
+      
+      /* HUD Elements — Glitchy & Aged */
+      #score-display{position:absolute;top:25px;left:30px;color:#ffaa55;font-size:18px;font-weight:700;letter-spacing:2px;text-shadow:2px 2px 0px rgba(255,0,0,0.2), -2px -2px 0px rgba(0,0,255,0.2);animation:hud-jitter 5s infinite}
+      #timer-display{position:absolute;top:25px;right:30px;color:rgba(255,255,255,0.5);font-size:14px;letter-spacing:2px}
+      #wave-display{position:absolute;top:50px;right:30px;color:rgba(255,170,85,0.3);font-size:9px;letter-spacing:5px;text-transform:uppercase}
+
+      @keyframes hud-jitter {
+        0%, 90%, 100% { transform: translate(0,0); opacity: 1; }
+        92% { transform: translate(2px, -1px); opacity: 0.8; }
+        94% { transform: translate(-2px, 1px); opacity: 0.9; }
+        96% { transform: translate(1px, 2px); opacity: 0.7; }
+      }
+
+      #fragment-container{position:absolute;top:50px;left:30px;display:flex;align-items:center;gap:8px;pointer-events:auto;cursor:pointer}
+      #fragment-count{color:rgba(255,170,85,0.6);font-size:10px;letter-spacing:3px}
+
+      /* Lucidity Bar — Decaying */
+      #stress-bar-container{position:absolute;bottom:40px;left:50%;transform:translateX(-50%);width:260px}
+      #stress-label{color:rgba(255,170,85,0.5);font-size:9px;text-align:center;margin-bottom:6px;letter-spacing:6px;text-transform:uppercase}
+      #stress-bar-bg{width:100%;height:2px;background:rgba(255,170,85,0.1);position:relative}
+      #stress-bar{height:100%;background:#ffaa55;width:100%;transition:width 0.4s cubic-bezier(0.19, 1, 0.22, 1);box-shadow:0 0 10px #ffaa55}
+
+      /* EMF — Analog Style */
+      #emf-meter{position:absolute;bottom:40px;right:40px;width:100px;display:flex;flex-direction:column;gap:5px}
+      .emf-led{width:100%; height:2px; background:rgba(255,255,255,0.03)}
+      .emf-led.on{background:#ffaa55; box-shadow:0 0 8px #ffaa55}
+
+      /* Narration */
+      #narration{position:absolute;bottom:100px;left:50%;transform:translateX(-50%);color:rgba(255,255,255,0.8);font-size:15px;text-align:center;max-width:500px;line-height:2;opacity:0;transition:opacity 1s;font-style:italic;filter:blur(0.5px)}
+
+      /* ─── SCREENS ─── */
+      #start-screen{position:fixed;top:0;left:0;width:100%;height:100%;background:#06040a;display:flex;flex-direction:column;justify-content:center;align-items:center;z-index:100}
+      #start-bg-img {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: url('https://rosebud.ai/assets/ghost-restaurant-bg.webp.webp?zCMQ') center/cover no-repeat;
+        opacity: 0;
+        animation: start-bg-fade 8s ease-in-out infinite alternate;
+        z-index: -1;
+        filter: brightness(0.4) saturate(0.8) blur(2px);
+      }
+      @keyframes start-bg-fade {
+        0% { opacity: 0.15; transform: scale(1.0); }
+        100% { opacity: 0.35; transform: scale(1.05); }
+      }
+      #start-title{color:#ffaa55;font-size:64px;letter-spacing:25px;margin-bottom:10px;text-shadow:0 0 30px rgba(255,170,85,0.2);animation:title-flicker 4s infinite}
+      
+      @keyframes title-flicker {
+        0%, 100% { opacity: 1; filter: blur(0px); }
+        50% { opacity: 0.95; filter: blur(1px); }
+        51% { opacity: 0.8; filter: blur(2px); }
+        52% { opacity: 1; filter: blur(0px); }
+      }
+
+      #start-button{background:none;border:1px solid rgba(255,170,85,0.3);color:#ffaa55;padding:15px 50px;font-size:12px;letter-spacing:10px;text-transform:uppercase;cursor:pointer;transition:all 0.5s;margin-top:20px}
+      #start-button:hover{background:rgba(255,170,85,0.05);border-color:#ffaa55;letter-spacing:14px}
+
+      /* Screen Glitch Overlay */
+      #glitch-overlay {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: rgba(255, 170, 85, 0.05);
+        z-index: 210;
+        pointer-events: none;
+        display: none;
+        mix-blend-mode: difference;
+      }
+      .glitch-bar {
+        position: absolute;
+        width: 100%;
+        height: 2px;
+        background: rgba(255, 170, 85, 0.2);
+        display: none;
+      }
+
+      /* Difficulty Selector */
+      #difficulty-selector {
+        display: flex;
+        gap: 15px;
+        margin-bottom: 20px;
+        animation: fade-in 2s ease-out both;
+      }
+      .diff-btn {
+        background: rgba(0,0,0,0.5);
+        border: 1px solid rgba(255,170,85,0.1);
+        color: rgba(255,170,85,0.3);
+        padding: 8px 16px;
+        font-size: 9px;
+        letter-spacing: 4px;
+        text-transform: uppercase;
+        cursor: pointer;
+        transition: all 0.3s ease;
+      }
+      .diff-btn:hover {
+        border-color: rgba(255,170,85,0.4);
+        color: rgba(255,170,85,0.6);
+      }
+      .diff-btn.active {
+        border-color: #ffaa55;
+        color: #ffaa55;
+        background: rgba(255,170,85,0.05);
+        box-shadow: 0 0 10px rgba(255,170,85,0.1);
+      }
+
+      /* ─── MOBILE CONTROLS ─── */
+      #mobile-controls {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        z-index: 300;
+        display: none;
+        pointer-events: none;
+      }
+      #look-area {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: auto;
+        z-index: 1;
+      }
+      #joystick-area {
+        position: absolute;
+        bottom: 40px;
+        left: 40px;
+        width: 120px;
+        height: 120px;
+        background: rgba(255,255,255,0.03);
+        border: 1.5px solid rgba(255,255,255,0.15);
+        border-radius: 50%;
+        pointer-events: auto;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        z-index: 2;
+      }
+      #joystick-knob {
+        width: 50px;
+        height: 50px;
+        background: rgba(255,170,85,0.4);
+        border-radius: 50%;
+        box-shadow: 0 0 15px rgba(255,170,85,0.2);
+      }
+      #shoot-btn {
+        position: absolute;
+        bottom: 40px;
+        right: 40px;
+        width: 80px;
+        height: 80px;
+        background: rgba(255,170,85,0.2);
+        border: 1.5px solid #ffaa55;
+        border-radius: 50%;
+        color: #ffaa55;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        font-size: 20px;
+        font-weight: 900;
+        pointer-events: auto;
+        box-shadow: 0 0 20px rgba(255,170,85,0.1);
+        z-index: 2;
+      }
+      #photo-btn, #lure-btn { z-index: 2; }
+
+      /* ─── JOURNAL ─── */
+      #journal-overlay {
+        position: fixed;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%) scale(0.9);
+        width: 90%;
+        max-width: 800px;
+        height: 80%;
+        background: #08070c;
+        border: 1px solid rgba(255,170,85,0.2);
+        z-index: 400;
+        display: none;
+        flex-direction: column;
+        padding: 40px;
+        opacity: 0;
+        transition: all 0.4s cubic-bezier(0.19, 1, 0.22, 1);
+        pointer-events: auto;
+      }
+      #journal-overlay.show {
+        display: flex;
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(1);
+      }
+      #journal-title {
+        color: #ffaa55;
+        font-size: 32px;
+        letter-spacing: 12px;
+        text-align: center;
+        margin-bottom: 5px;
+      }
+      #journal-subtitle {
+        color: rgba(255,170,85,0.4);
+        font-size: 10px;
+        text-align: center;
+        text-transform: uppercase;
+        letter-spacing: 4px;
+        margin-bottom: 30px;
+      }
+      #journal-tabs {
+        display: flex;
+        justify-content: center;
+        gap: 30px;
+        margin-bottom: 30px;
+        border-bottom: 1px solid rgba(255,255,255,0.05);
+        padding-bottom: 10px;
+      }
+      .journal-tab {
+        color: rgba(255,255,255,0.3);
+        font-size: 11px;
+        letter-spacing: 2px;
+        text-transform: uppercase;
+        cursor: pointer;
+        transition: color 0.3s;
+      }
+      .journal-tab.active {
+        color: #ffaa55;
+      }
+      #journal-entries {
+        flex: 1;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+      .journal-entry {
+        border-left: 2px solid rgba(255,170,85,0.2);
+        padding-left: 15px;
+        margin-bottom: 10px;
+      }
+      .journal-entry.locked { opacity: 0.15; }
+      .entry-number { font-size: 9px; color: rgba(255,170,85,0.4); margin-bottom: 5px; }
+      .entry-text { font-size: 14px; color: rgba(255,255,255,0.8); line-height: 1.6; }
+      
+      #compendium-grid { display: none; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 20px; }
+      #compendium-grid.active { display: grid; }
+      .compendium-card { background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.05); padding: 20px; }
+      .card-locked { opacity: 0.2; }
+      .card-title { color: #ffaa55; font-size: 16px; margin: 10px 0 5px 0; }
+      .card-count { font-size: 9px; color: rgba(255,255,255,0.3); text-transform: uppercase; }
+      .card-lore { font-size: 12px; color: rgba(255,255,255,0.6); margin-top: 15px; line-height: 1.5; }
+
+      #close-journal { position: absolute; top: 20px; right: 20px; background: none; border: none; color: #fff; cursor: pointer; opacity: 0.5; }
+
+      /* Viewfinder */
+      #viewfinder {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        width: 320px;
+        height: 220px;
+        border: 1px solid rgba(255,170,85,0.1);
+        display: none;
+      }
+      #viewfinder.active { display: block; }
+      #viewfinder-text { position: absolute; bottom: -25px; left: 0; width: 100%; text-align: center; color: rgba(255,170,85,0.6); font-size: 10px; letter-spacing: 2px; text-transform: uppercase; }
+
+      #shutter-flash { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #fff; opacity: 0; pointer-events: none; z-index: 500; transition: opacity 0.1s; }
+
+      #instructions { position: absolute; bottom: 15px; left: 50%; transform: translateX(-50%); color: rgba(255,255,255,0.15); font-size: 8px; letter-spacing: 2px; text-transform: uppercase; }
+
+      #hit-flash { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #600; opacity: 0; pointer-events: none; z-index: 450; transition: opacity 0.2s; }
+
+      /* Secret Ending */
+      #secret-ending {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: #06040a;
+        display: none;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        z-index: 1000;
+        opacity: 0;
+        transition: opacity 3s ease;
+      }
+      #secret-ending.show { display: flex; opacity: 1; }
+      #secret-title { color: #ffaa55; font-size: 48px; letter-spacing: 20px; margin-bottom: 40px; }
+      #secret-text { color: rgba(255,255,255,0.8); max-width: 600px; line-height: 2; text-align: center; margin-bottom: 50px; font-style: italic; }
+      #secret-continue { background: none; border: 1px solid #ffaa55; color: #ffaa55; padding: 15px 40px; cursor: pointer; letter-spacing: 5px; text-transform: uppercase; }
+
+      #game-over-screen { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(6,4,10,0.95); display: none; flex-direction: column; justify-content:center; align-items:center; z-index: 600; opacity:0; transition:opacity 1s; }
+      #game-over-screen.show { display: flex; opacity: 1; }
+      #game-over-title { color: #f44; font-size: 48px; letter-spacing: 15px; margin-bottom: 20px; }
+      #restart-button { background: none; border: 1px solid #ffaa55; color: #ffaa55; padding: 12px 30px; cursor: pointer; letter-spacing: 5px; margin-top: 30px; }
+
+      @keyframes pulse { 0% { opacity: 0.7; transform: translateX(-50%) scale(1); } 50% { opacity: 1; transform: translateX(-50%) scale(1.05); } 100% { opacity: 0.7; transform: translateX(-50%) scale(1); } }
+
+      @media (max-width: 768px) {
+        #start-title { font-size: 42px; letter-spacing: 15px; }
+        #instructions { display: none; }
+      }
+      @keyframes fade-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+      .spirit-ripple {
+        position: fixed;
+        width: 40px;
+        height: 40px;
+        border: 1.5px solid rgba(255, 170, 85, 0.4);
+        border-radius: 50%;
+        pointer-events: none;
+        z-index: 1000;
+        transform: translate(-50%, -50%) scale(0);
+        animation: ripple-anim 0.8s ease-out forwards;
+      }
+      @keyframes ripple-anim {
+        0% { transform: translate(-50%, -50%) scale(0); opacity: 0.8; }
+        100% { transform: translate(-50%, -50%) scale(2.5); opacity: 0; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="memory-grain"></div>
+    <div id="scanlines"></div>
+    <div id="scare-trigger" style="position:fixed; top:20px; right:20px; width:30px; height:30px; cursor:pointer; z-index:1001; opacity:0.05; display:flex; justify-content:center; align-items:center; font-size:14px; pointer-events:auto;">👁️</div>
+    <div id="glitch-overlay">
+      <div class="glitch-bar" style="top:20%"></div>
+      <div class="glitch-bar" style="top:50%"></div>
+      <div class="glitch-bar" style="top:80%"></div>
+    </div>
+    
+    <!-- START -->
+    <div id="start-screen">
+      <div id="start-bg-img"></div>
+      <div id="start-title">記憶</div>
+      <div style="color:rgba(255,170,85,0.3); font-size:10px; letter-spacing:8px; margin-bottom:10px; text-transform:uppercase;">OMOTENASHI — FRACTURED</div>
+      <div style="color:rgba(255,170,85,0.15); font-size:8px; letter-spacing:6px; margin-bottom:40px; text-transform:uppercase; font-family:'Noto Sans JP', sans-serif;">BY JAY STUDIO</div>
+      
+      <div id="difficulty-selector">
+        <button class="diff-btn" data-diff="hush">Hush</button>
+        <button class="diff-btn active" data-diff="echo">Echo</button>
+        <button class="diff-btn" data-diff="scream">Scream</button>
+      </div>
+
+      <button id="start-button">Recover</button>
+      <div style="position:absolute; bottom:40px; color:rgba(255,255,255,0.1); font-size:8px; letter-spacing:4px;">RECONSTRUCTING HISTORY...</div>
+    </div>
+
+    <!-- CUTSCENE -->
+    <div id="cutscene-overlay" style="position:fixed; top:0; left:0; width:100%; height:100%; background:#06040a; display:none; flex-direction:column; justify-content:center; align-items:center; z-index:150; pointer-events:none;">
+      <div id="cutscene-text" style="color:rgba(255,170,85,0.8); font-family:'Noto Serif JP', serif; font-size:18px; letter-spacing:12px; text-align:center; transition:opacity 2s ease; opacity:0; text-transform:uppercase;"></div>
+      <div id="cutscene-glitch" style="position:absolute; top:0; left:0; width:100%; height:100%; background:rgba(255,170,85,0.05); display:none; mix-blend-mode:difference; pointer-events:none;"></div>
+    </div>
+
+    <!-- UI -->
+    <div id="ui-overlay">
+      <div id="crosshair"><div id="crosshair-dot"></div></div>
+      <div id="viewfinder">
+        <div id="viewfinder-corner-tr"></div>
+        <div id="viewfinder-corner-bl"></div>
+        <div id="viewfinder-text">Spirit Seal: Ready</div>
+      </div>
+      <div id="shutter-flash"></div>
+      <div id="emf-meter">
+        <div id="emf-label">Spectral EMF</div>
+        <div id="emf-display">
+          <div class="emf-led level-1"></div>
+          <div class="emf-led level-2"></div>
+          <div class="emf-led level-3"></div>
+          <div class="emf-led level-4"></div>
+          <div class="emf-led level-5"></div>
+        </div>
+      </div>
+      <div id="notification-area"></div>
+
+      <div id="journal-overlay">
+        <button id="close-journal">✕</button>
+        <div id="journal-title">幽 明 録</div>
+        <div id="journal-subtitle">Records of the Unseen</div>
+        
+        <div id="journal-tabs">
+          <div class="journal-tab active" data-tab="memories">Memories</div>
+          <div class="journal-tab" data-tab="compendium">Manifestations</div>
+          <div class="journal-tab" data-tab="map">Sightings</div>
+        </div>
+
+        <div id="journal-content">
+          <div id="journal-entries">
+            <!-- Populated via JS -->
+          </div>
+          <div id="compendium-grid">
+            <!-- Populated via JS -->
+          </div>
+          <div id="map-container" style="display:none; width:100%; max-width:500px; aspect-ratio:1/1; position:relative; background:rgba(255,255,255,0.02); border:1px solid rgba(255,255,255,0.1); border-radius:4px; padding:20px;">
+             <!-- Map Grid -->
+             <div id="sighting-map" style="display:grid; grid-template-columns:repeat(3, 1fr); grid-template-rows:repeat(3, 1fr); gap:10px; width:100%; height:100%;">
+                <div class="map-zone" data-zone="NW" style="border:1px solid rgba(255,255,255,0.05); position:relative; display:flex; flex-wrap:wrap; gap:4px; padding:5px; align-content:flex-start;"><span style="position:absolute; bottom:2px; right:4px; font-size:6px; color:rgba(255,255,255,0.15); letter-spacing:1px;">ALCOVE</span></div>
+                <div class="map-zone" data-zone="N" style="border:1px solid rgba(255,255,255,0.05); position:relative; display:flex; flex-wrap:wrap; gap:4px; padding:5px; align-content:flex-start;"><span style="position:absolute; bottom:2px; right:4px; font-size:6px; color:rgba(255,255,255,0.15); letter-spacing:1px;">TORII</span></div>
+                <div class="map-zone" data-zone="NE" style="border:1px solid rgba(255,255,255,0.05); position:relative; display:flex; flex-wrap:wrap; gap:4px; padding:5px; align-content:flex-start;"><span style="position:absolute; bottom:2px; right:4px; font-size:6px; color:rgba(255,255,255,0.15); letter-spacing:1px;">VERANDA</span></div>
+                <div class="map-zone" data-zone="W" style="border:1px solid rgba(255,255,255,0.05); position:relative; display:flex; flex-wrap:wrap; gap:4px; padding:5px; align-content:flex-start;"><span style="position:absolute; bottom:2px; right:4px; font-size:6px; color:rgba(255,255,255,0.15); letter-spacing:1px;">CORRIDOR</span></div>
+                <div class="map-zone" data-zone="C" style="border:1px solid rgba(255,170,85,0.1); background:rgba(255,170,85,0.02); position:relative; display:flex; flex-wrap:wrap; gap:4px; padding:5px; align-content:flex-start;"><span style="position:absolute; bottom:2px; right:4px; font-size:6px; color:rgba(255,170,85,0.2); letter-spacing:1px;">GREAT HALL</span></div>
+                <div class="map-zone" data-zone="E" style="border:1px solid rgba(255,255,255,0.05); position:relative; display:flex; flex-wrap:wrap; gap:4px; padding:5px; align-content:flex-start;"><span style="position:absolute; bottom:2px; right:4px; font-size:6px; color:rgba(255,255,255,0.15); letter-spacing:1px;">PANTRY</span></div>
+                <div class="map-zone" data-zone="SW" style="border:1px solid rgba(255,255,255,0.05); position:relative; display:flex; flex-wrap:wrap; gap:4px; padding:5px; align-content:flex-start;"><span style="position:absolute; bottom:2px; right:4px; font-size:6px; color:rgba(255,255,255,0.15); letter-spacing:1px;">STORAGE</span></div>
+                <div class="map-zone" data-zone="S" style="border:1px solid rgba(255,255,255,0.05); position:relative; display:flex; flex-wrap:wrap; gap:4px; padding:5px; align-content:flex-start;"><span style="position:absolute; bottom:2px; right:4px; font-size:6px; color:rgba(255,255,255,0.15); letter-spacing:1px;">GARDEN</span></div>
+                <div class="map-zone" data-zone="SE" style="border:1px solid rgba(255,255,255,0.05); position:relative; display:flex; flex-wrap:wrap; gap:4px; padding:5px; align-content:flex-start;"><span style="position:absolute; bottom:2px; right:4px; font-size:6px; color:rgba(255,255,255,0.15); letter-spacing:1px;">KITCHEN</span></div>
+             </div>
+             <div id="map-legend" style="margin-top:20px; display:flex; flex-direction:column; align-items:center; gap:12px;">
+                <div style="display:flex; justify-content:center; gap:20px; color:rgba(255,255,255,0.4); font-size:8px; letter-spacing:2px; text-transform:uppercase;">
+                  <div style="display:flex; align-items:center; gap:6px;"><span style="width:8px; height:8px; background:#33cc88; border-radius:50%;"></span> Hitodama</div>
+                  <div style="display:flex; align-items:center; gap:6px;"><span style="width:8px; height:8px; background:#8899cc; border-radius:50%;"></span> Yūrei</div>
+                  <div style="display:flex; align-items:center; gap:6px;"><span style="width:8px; height:8px; background:#cc3355; border-radius:50%;"></span> Onryō</div>
+                </div>
+                <div style="color:rgba(255,170,85,0.4); font-size:7px; letter-spacing:1px; text-transform:uppercase; display:flex; align-items:center; gap:8px;">
+                  Paranormal Frequency: 
+                  <div style="width:60px; height:4px; background:linear-gradient(90deg, rgba(255,120,40,0.05), rgba(255,120,40,0.6)); border-radius:2px;"></div>
+                </div>
+             </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="score-display">¥ 0</div>
+      <div id="timer-display">120s</div>
+      <div id="wave-display">ECHO 1</div>
+
+      <div id="fragment-container">
+        <span id="fragment-icon">◈</span>
+        <span id="fragment-count">0 / 8</span>
+        <span id="journal-hint">Records (J)</span>
+      </div>
+
+      <div id="stress-bar-container">
+        <div id="stress-label">Lucidity</div>
+        <div id="stress-bar-bg"><div id="stress-bar"></div></div>
+      </div>
+
+      <div id="combo-display"></div>
+      <div id="realm-indicator"></div>
+      <div id="narration"></div>
+      <div id="hit-flash"></div>
+      
+      <!-- Boss UI -->
+      <div id="boss-ui" style="display:none; position:fixed; top:80px; left:50%; transform:translateX(-50%); width:60%; max-width:600px; flex-direction:column; align-items:center; pointer-events:none; transition:opacity 1s ease; z-index:12;">
+        <div id="boss-name" style="font-family:'Noto Sans JP', sans-serif; font-size:14px; color:#ffaa55; margin-bottom:8px; letter-spacing:4px; text-shadow:0 0 10px rgba(255,170,85,0.5);">怨 霊 — THE MANIFESTED SORROW</div>
+        <div style="width:100%; height:4px; background:rgba(0,0,0,0.4); border:1px solid rgba(255,170,85,0.2); border-radius:2px; overflow:hidden;">
+            <div id="boss-health-bar" style="width:100%; height:100%; background:linear-gradient(90deg, #ffaa55, #ff00ff); box-shadow:0 0 15px rgba(255,0,255,0.5); transition:width 0.3s ease-out;"></div>
+        </div>
+      </div>
+
+      <div id="lure-indicator" style="position:absolute; bottom:110px; left:50%; transform:translateX(-50%); display:none; flex-direction:column; align-items:center; gap:8px; pointer-events:none;">
+        <div id="lure-label" style="color:rgba(255,170,85,0.7); font-size:9px; letter-spacing:4px; text-transform:uppercase;">Incense Burning</div>
+        <div id="lure-bar-bg" style="width:120px; height:2px; background:rgba(255,255,255,0.05); border-radius:1px; overflow:hidden;">
+          <div id="lure-bar" style="width:100%; height:100%; background:#ffaa55;"></div>
+        </div>
+      </div>
+      <div id="instructions">WASD move · Mouse aim · Left Click: Purify · Right Click: Photo · Q: Lure</div>
+
+      <div id="interaction-prompt" style="position:fixed; bottom:160px; left:50%; transform:translateX(-50%); display:none; flex-direction:column; align-items:center; gap:5px; pointer-events:none; z-index:20; animation: pulse 1.5s infinite;">
+        <div style="background:rgba(0,0,0,0.6); border:1px solid #ffaa55; color:#ffaa55; padding:8px 20px; font-size:12px; letter-spacing:4px; text-transform:uppercase; box-shadow:0 0 15px rgba(255,170,85,0.2);">Press [E] to Inspect</div>
+        <div id="interaction-label" style="color:rgba(255,255,255,0.6); font-size:9px; letter-spacing:2px; text-transform:uppercase;">Torn Parchment</div>
+      </div>
+
+      <div id="game-over-screen">
+        <div id="game-over-title">LUCIDITY LOST</div>
+        <div id="final-score"></div>
+        <button id="restart-button">Try Again</button>
+      </div>
+
+      <!-- Truth Summary Overlay -->
+      <div id="truth-summary-overlay" style="position:fixed; top:0; left:0; width:100%; height:100%; background:#06040a; display:none; flex-direction:column; justify-content:center; align-items:center; z-index:180; padding:40px; text-align:center; overflow-y:auto;">
+        <div style="color:rgba(255,170,85,0.4); font-size:10px; letter-spacing:6px; margin-bottom:10px; text-transform:uppercase;">Memory Reconstruction</div>
+        <div id="truth-title" style="color:#ffaa55; font-family:'Noto Serif JP', serif; font-size:24px; letter-spacing:10px; margin-bottom:40px; text-transform:uppercase; text-shadow:0 0 20px rgba(255,170,85,0.3);">THE TRUTH OF OMOTENASHI</div>
+        
+        <div id="truth-fragments-list" style="width:100%; max-width:600px; display:flex; flex-direction:column; gap:15px; margin-bottom:40px;">
+          <!-- Populated via JS -->
+        </div>
+
+        <div id="truth-conclusion" style="width:100%; max-width:650px; color:rgba(255,255,255,0.7); font-family:'Noto Serif JP', serif; font-size:14px; line-height:2.2; border-top:1px solid rgba(255,255,255,0.05); padding-top:30px; margin-bottom:40px; font-style:italic; opacity:0;">
+          <!-- Synthesized history populated via JS -->
+        </div>
+
+        <button id="close-truth-summary" style="opacity:0; pointer-events:none; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.15); color:rgba(255,255,255,0.5); padding:10px 30px; font-size:10px; letter-spacing:3px; text-transform:uppercase; cursor:pointer; transition:all 1s ease;">Finalize Record</button>
+      </div>
+    </div>
+
+    <!-- MOBILE -->
+    <div id="mobile-controls">
+      <div id="look-area"></div>
+      <div id="joystick-area"><div id="joystick-knob"></div></div>
+      <div id="shoot-btn">浄化</div>
+      <div id="photo-btn" style="position:absolute;bottom:115px;right:20px;width:54px;height:54px;border-radius:50%;background:rgba(255,255,255,0.05);border:1.5px solid rgba(255,255,255,0.2);pointer-events:auto;display:flex;justify-content:center;align-items:center;color:rgba(255,255,255,0.5);font-size:8px;font-weight:700;letter-spacing:1px;z-index:2">撮影</div>
+      <div id="lure-btn" style="position:absolute;bottom:115px;left:20px;width:54px;height:54px;border-radius:50%;background:rgba(255,170,85,0.05);border:1.5px solid rgba(255,170,85,0.2);pointer-events:auto;display:flex;justify-content:center;align-items:center;color:rgba(255,170,85,0.5);font-size:8px;font-weight:700;letter-spacing:1px;z-index:2">誘引</div>
+      <div id="journal-btn" style="position:absolute;top:20px;right:20px;width:54px;height:54px;border-radius:50%;background:rgba(255,170,85,0.05);border:1.5px solid rgba(255,170,85,0.2);pointer-events:auto;display:flex;justify-content:center;align-items:center;color:rgba(255,170,85,0.5);font-size:8px;font-weight:700;letter-spacing:1px;z-index:2">記録</div>
+    </div>
+
+    <!-- SECRET ENDING -->
+    <div id="secret-ending">
+      <div id="secret-title">真 実 — TRUTH</div>
+      <div id="secret-text">
+        You recovered all the fragments.<br/><br/>
+        The medium who came before you — she was not a stranger.<br/>
+        She was you.<br/><br/>
+        Every spirit you purified was a memory you had forgotten.<br/>
+        Every fracture in reality was a door you once walked through.<br/><br/>
+        This restaurant does not haunt you.<br/>
+        You haunt it.<br/><br/>
+        The tea is still warm. It always was.
+      </div>
+      <button id="secret-continue">Awaken</button>
+    </div>
+
+    <script type="module" src="main.js"></script>
+    <script src="https://storage.googleapis.com/rosebud_staticfiles/ChatManager.js"></script>
+    <script src="https://storage.googleapis.com/rosebud_staticfiles/ImageGenerator.js"></script>
+    <script src="https://storage.googleapis.com/rosebud_staticfiles/ProgressLogger.js"></script>
+    <script src="https://storage.googleapis.com/rosebud_staticfiles/OGP.js"></script>
+  </body>
+</html>
